@@ -21,7 +21,7 @@
 # A board firmware file is not a package of the build; it goes through
 # firmware.list.
 
-# 3.7.1-rc.1+mp.2: upstream v3.7-dev at 3.7.1-rc.1, which since 3.7.0 no
+# 3.7.1-rc.1+mp.3: upstream v3.7-dev at 3.7.1-rc.1, which since 3.7.0 no
 # longer rejects the skip keyword outside G-code files and reads the layer count, the filament used,
 # the generator and the print time from the headers of more slicers (the
 # filters are in config.json, which the image puts over the printer's copy on
@@ -129,6 +129,19 @@
 # paused while the firmware went on with nothing to print. A second pause
 # while the job waits to be resumed no longer finishes the job without
 # sending the rest of the file.
+# Since 3.7.1-rc.1+mp.3 both of those fixes come from upstream, with its
+# later fixes for SBC mode: a meta command or a move that fails in a job file
+# or macro ends that file, and the lines DCS had already read after it no
+# longer run; skip no longer runs the rest of its line as another code; flow
+# control keywords sent from a console and fileread() of a missing file reply
+# with an error instead of an internal error; echo and string concatenation
+# write arrays in square brackets, as RRF does; job.filePosition of a job
+# paused by M226 points behind the M226; a cancelled code still advances the
+# file position, M606 S1 works while a job is paused and a pause before the
+# first code of a job holds; file lists come sorted, M30 of a missing file,
+# M36.1 and M36.2 without a file and M38 with an unquoted name reply as RRF
+# does, and unsupported codes such as M21 P1, M22 and M998 reply with a
+# warning.
 # The packages are built with root as owner of every file.
 # Duet Web Control comes from our fork, 3.7.1-rc.1+mp.1, the tag
 # pkg/dwc-version in the fork pins: upstream 3.7.1-rc.1, which always shows
@@ -153,8 +166,9 @@
 # dsf.rrf_version installs, although the archive carries 3.7.0 by now. The
 # boards of the CHX 350 run the builds in firmware.list either way; from the
 # package the image only uses the IAP binary of the mainboard update, which is
-# the same in 3.7.0-rc.1 and 3.7.0-rc.2. Earlier builds: mp.1 of
-# 3.7.1-rc.1 left a paused job paused after an M24 in a macro that returns
+# the same in 3.7.0-rc.1 and 3.7.0-rc.2. Earlier builds: mp.2 of
+# 3.7.1-rc.1 went on with a job file or macro after a failed meta command or
+# move and wrote arrays in curly brackets with echo, mp.1 of 3.7.1-rc.1 left a paused job paused after an M24 in a macro that returns
 # with M99, or finished it early on a second pause, mp.15 of 3.7.0 was
 # upstream 3.7.0, gave up an M98.1 for a busy channel after 500 ms and carried
 # Duet Web Control 3.7.0+mp.8, mp.14 of 3.7.0 had M98.n in place of M98.1 S,
@@ -184,10 +198,10 @@
 # boards, mp.8 checked N line numbers in job and macro files, mp.7 RRF-style
 # checksums on numbered lines, mp.6 kept the object model in step after an SPI
 # transfer timeout.
-duetsoftwareframework sha256:e3359d2eb18877ae0b97b811674753ca0323e311ac1382da2c48d249c47638f2 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duetsoftwareframework_3.7.1.rc.1%2Bmp.2_arm64.deb
-duetcontrolserver sha256:2a7047c1d907c80ba56ee7fe8ee90ea5349672b67fdd4d3960c18c1ff79de77c https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duetcontrolserver_3.7.1.rc.1%2Bmp.2_arm64.deb
-duetwebserver sha256:34d8b287c1f54dcc74ad2ee13decb6c108603cff4ef915dac3e77defd9c483f7 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duetwebserver_3.7.1.rc.1%2Bmp.2_arm64.deb
-duetpluginservice sha256:ab29a8bb1bc61a4dbfe87a8b466b10db02ee5f373f7a1f57e2a0847becb110ee https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duetpluginservice_3.7.1.rc.1%2Bmp.2_arm64.deb
-duettools sha256:3498067d036501930eb9378a56fb3db74df03695e1d65ca6f5bf3d73c8f3b419 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duettools_3.7.1.rc.1%2Bmp.2_arm64.deb
-duetruntime sha256:c789e50bb722d23b62fd902830de66ab1e276f0ab4dfef87fdb6defebf5261d6 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duetruntime_3.7.1.rc.1%2Bmp.2_arm64.deb
-duetwebcontrol sha256:75a7e49ae8c5c55914796500832f29f3fbb39631c75231a065c26d0151dddf15 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.2/duetwebcontrol_3.7.1.rc.1%2Bmp.1_all.deb
+duetsoftwareframework sha256:e9870eafcfd77be4ea43801b20ef6a3f502ee8087ef17ee969a7adffff1dfc14 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duetsoftwareframework_3.7.1.rc.1%2Bmp.3_arm64.deb
+duetcontrolserver sha256:4100dfe68f18b2ab4f4084fbbeae80c855ce2a8963db9870f9b2514126dffe39 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duetcontrolserver_3.7.1.rc.1%2Bmp.3_arm64.deb
+duetwebserver sha256:094ab2bb6d03102f1ce547fc824e3fc58f78366e02e3727b4316750b2159f972 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duetwebserver_3.7.1.rc.1%2Bmp.3_arm64.deb
+duetpluginservice sha256:0e2aa10c9f3c8fabc2432ebbb68a5a3feca381fcda602aac4ecfb60d294872d5 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duetpluginservice_3.7.1.rc.1%2Bmp.3_arm64.deb
+duettools sha256:154db35b03f0600a992f5fbc953e00e902279b0d62fb735a6d08cf3ff56159fb https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duettools_3.7.1.rc.1%2Bmp.3_arm64.deb
+duetruntime sha256:425075de888dfe3943573c5146ff9c5b660128bd61fb49d34670bef9ec436a9a https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duetruntime_3.7.1.rc.1%2Bmp.3_arm64.deb
+duetwebcontrol sha256:c192468e4b6f66f10f0b352a1fc687505274d74f39e5fb07048bc480e45d09a6 https://github.com/Meltingplot/DuetSoftwareFramework/releases/download/v3.7.1-rc.1%2Bmp.3/duetwebcontrol_3.7.1.rc.1%2Bmp.1_all.deb
