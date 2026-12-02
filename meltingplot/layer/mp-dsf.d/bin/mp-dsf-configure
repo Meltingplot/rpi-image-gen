@@ -241,7 +241,7 @@ fi
 for d in sys gcodes macros filaments menu www Vigil QualityAssurance; do
    install -d -m 2770 "$SD/$d"
 done
-install -d -m 2770 "$DSF/plugins" "$DSF/conf"
+install -d "$DSF/plugins" "$DSF/conf"
 
 # --- settings we own ------------------------------------------------------
 
@@ -290,11 +290,38 @@ PY
 # (1001, an account of ours on the device) and, unpacked first, creates it.
 
 chown root:root "$DSF"
-for d in "$SD" "$DSF/conf" "$DSF/plugins" "$SKEL"; do
+for d in "$SD" "$SKEL"; do
    [[ -d $d ]] || continue
    chown -R "$DSF_UID:$DSF_GID" "$d"
    find "$d" -type d -exec chmod 2770 {} +
    find "$d" -type f -exec chmod 0660 {} +
+done
+
+# /opt/dsf/conf and /opt/dsf/plugins as the DSF packages lay them out (the
+# postinst of duetcontrolserver and duetpluginservice). Both directories
+# belong to root with the sticky bit, root:dsf 1775: dsf may create entries
+# and rename or remove only its own. The root plugin service runs commands
+# from plugins.json and makes AppArmor profiles from apparmor.conf, so it
+# takes them only if nobody but root can change or replace them, root:root
+# 0644 in such a directory, and otherwise logs that it refuses them. The
+# image disarms those commands with /bin/false above, which holds only as
+# long as dsf cannot write plugins.json. config.json and http.json stay
+# dsf's: DuetControlServer writes config.json when it is missing, and both
+# are read as dsf. The image ships nothing in /opt/dsf/plugins; the bundled
+# plugins come from the skeleton, as dsf's. 01775 with the leading zero,
+# because chmod keeps the setgid bit of a directory for a mode of four
+# digits.
+chown "root:$DSF_GID" "$DSF/conf" "$DSF/plugins"
+chmod 01775 "$DSF/conf" "$DSF/plugins"
+for f in config.json http.json; do
+   [[ -f $DSF/conf/$f ]] || continue
+   chown "$DSF_UID:$DSF_GID" "$DSF/conf/$f"
+   chmod 0660 "$DSF/conf/$f"
+done
+for f in plugins.json apparmor.conf; do
+   [[ -f $DSF/conf/$f ]] || continue
+   chown root:root "$DSF/conf/$f"
+   chmod 0644 "$DSF/conf/$f"
 done
 
 say "DSF $DSF_VERSION laid out for an immutable root"

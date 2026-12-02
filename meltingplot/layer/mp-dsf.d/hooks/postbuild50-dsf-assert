@@ -78,6 +78,36 @@ while IFS= read -r f; do
    esac
 done < <(find "$DSF/conf" -maxdepth 1 -type f)
 
+# The owners the DSF packages give /opt/dsf/conf and /opt/dsf/plugins
+# (mp-dsf-configure, "ownership"). Otherwise dsf could change plugins.json, the
+# root plugin service would refuse it and log so on every start, and the
+# disarmed package commands in it would hold only through that refusal. A new
+# printer's persistent copy takes the directories' owners from the image;
+# mp-dsf-seed corrects those of an older one.
+for d in conf plugins; do
+   [[ -d $DSF/$d ]] || continue
+   have=$(stat -c '%u:%g %a' "$DSF/$d")
+   [[ $have == "0:$DSF_GID 1775" ]] ||
+      bad "/opt/dsf/$d is $have, expected root:dsf 1775 (0:$DSF_GID), as the DSF packages lay it out"
+done
+for f in plugins.json apparmor.conf; do
+   p=$DSF/conf/$f
+   if [[ -L $p || ! -f $p ]]; then
+      bad "/opt/dsf/conf/$f is not a regular file"
+      continue
+   fi
+   have=$(stat -c '%u:%g %a' "$p")
+   [[ $have == "0:0 644" ]] ||
+      bad "/opt/dsf/conf/$f is $have, expected root:root 644, so that only root can change it"
+done
+for f in config.json http.json; do
+   p=$DSF/conf/$f
+   [[ -f $p ]] || { bad "/opt/dsf/conf/$f is missing"; continue; }
+   have=$(stat -c '%u:%g %a' "$p")
+   [[ $have == "$DSF_UID:$DSF_GID 660" ]] ||
+      bad "/opt/dsf/conf/$f is $have, expected dsf:dsf 660 ($DSF_UID:$DSF_GID)"
+done
+
 # --- the printer actually works -------------------------------------------
 
 [[ -f $SD/sys/config.g ]] || bad "no config.g: the printer configuration was not baked in"
