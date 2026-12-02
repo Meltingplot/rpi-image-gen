@@ -118,8 +118,37 @@ fi
 # --- ownership ------------------------------------------------------------
 # DSF runs as dsf with UMask=0002. Only fix what we just created; walking the
 # whole virtual SD card would touch every gcode file on every boot.
+#
+# /opt/dsf/conf and /opt/dsf/plugins themselves belong to root, root:dsf 1775
+# as the DSF packages lay them out: dsf may create entries there and, through
+# the sticky bit, rename or remove only its own. The root plugin service takes
+# plugins.json and apparmor.conf only if nobody but root can change or replace
+# them. Both directories live on the persistent partition, which keeps them as
+# the first boot made them, so a printer that started on an older image, which
+# gave them to dsf, gets them here. The settings files come from the image on
+# every boot (StaticPath) with the owners the build gave them; they are set
+# here as well, in case one is missing from the image. chown -h changes a
+# symlink itself and chmod is never run on one, as in the packages' postinst.
+# Nothing of dsf runs yet (Before= in the unit). 01775 with the leading zero,
+# because chmod keeps the setgid bit that older images gave both directories
+# for a mode of four digits. A failure is logged and does not stop the boot:
+# DuetControlServer requires this unit, and the root plugin service refuses
+# settings that dsf could change by itself.
 
-chown -R dsf:dsf "$DSF/conf" "$DSF/plugins" 2>/dev/null || true
+find "$DSF/plugins" -mindepth 1 -maxdepth 1 -exec chown -R dsf:dsf {} + 2>/dev/null || true
+chown root:dsf "$DSF/conf" "$DSF/plugins" && chmod 01775 "$DSF/conf" "$DSF/plugins" ||
+   mp_log "could not lay out $DSF/conf and $DSF/plugins as root:dsf 1775"
+for f in "$DSF/conf/plugins.json" "$DSF/conf/apparmor.conf"; do
+   if [ -e "$f" ] || [ -L "$f" ]; then
+      { chown -h root:root "$f" && { [ -L "$f" ] || chmod 0644 "$f"; }; } ||
+         mp_log "could not give $f to root"
+   fi
+done
+for f in "$DSF/conf/config.json" "$DSF/conf/plugins.txt" "$DSF/conf/http.json"; do
+   if [ -e "$f" ] || [ -L "$f" ]; then
+      chown -h dsf:dsf "$f" || mp_log "could not give $f to dsf"
+   fi
+done
 chown dsf:dsf "$MP_PRINTER_NAME_FILE" 2>/dev/null || true
 
 # What older images left in the uid's group instead of dsf's, once per image.
