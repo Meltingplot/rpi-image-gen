@@ -28,7 +28,7 @@
 Duet3Firmware_TOOL1LC.bin sha256:f36d7caf56da46d351124282addfd55686e96cafca569658ceaaa73721c2edf7 https://github.com/Meltingplot/Duet3Expansion/releases/download/3.7.1-rc.1%2Bmp.1/Duet3Firmware_TOOL1LC.bin
 Duet3Firmware_EXP1HCL.bin sha256:1bd199593d11ccf29aa6d5d56f45b2a6d27064cdf06f20286f6299758d1c4485 https://github.com/Meltingplot/Duet3Expansion/releases/download/3.7.1-rc.1%2Bmp.1/Duet3Firmware_EXP1HCL.bin
 Duet3Firmware_SZP.bin sha256:031b337b14ac23a2881590d3f518c5a3cf1881f497988aa07d766b6a363fb3eb https://github.com/Meltingplot/Duet3Expansion/releases/download/3.7.1-rc.1%2Bmp.1/Duet3Firmware_SZP.bin
-# Mainboard: RepRapFirmware 3.7-dev at upstream 3.7.1-rc.1 (2092f4148), built
+# Mainboard: RepRapFirmware 3.7-dev at upstream 3.7.1-rc.1 (d9ae9425e), built
 # by us against the Meltingplot library
 # forks with a version string of its own, so DuetControlServer flashes it on
 # an image update. The firmware reports its
@@ -104,4 +104,17 @@ Duet3Firmware_SZP.bin sha256:031b337b14ac23a2881590d3f518c5a3cf1881f497988aa07d7
 # variable is too long to report, keep file and macro requests from timing out
 # while the requesting task holds the object model, and stop reads and writes
 # beyond packets, binary codes and the driver data of expansion boards.
-Duet3Firmware_MB6HC.bin sha256:cfcae8271141640128d47d356d31aecbbe82e3e2d3bff90e7f4aad7220f693a1 https://github.com/Meltingplot/RepRapFirmware/releases/download/3.7.1-rc.1%2Bmp.1/Duet3Firmware_MB6HC.bin
+# Since 3.7.1-rc.1+mp.2 a print paused again before the SBC sent the next code
+# and a pause before the first code of a job report the right file position,
+# M25 in a job file pauses for the reason gcode, as M226 does, so that the SBC
+# does not send it again after a resume, a resume no longer moves the axes of
+# another motion system to stale coordinates, a parameter without a value
+# where an array is expected is an error in SBC mode, an input channel that
+# has not received a code yet is left empty in live reports, and time sync
+# goes out on every CAN-FD bus, so that a board waiting in its bootloader on
+# CAN0 is found (all upstream). Our fix reports a pause to the SBC when an
+# abort of pause.g also ends the macro that paused, such as an M25 of
+# filament-error.g in the printer configuration: the job then pauses in
+# DuetSoftwareFramework too, where it used to go on processing while the
+# firmware was paused.
+Duet3Firmware_MB6HC.bin sha256:3d6c87c57ef390f28744562ddd0b26a934db0922612ef58510f25c4ee59d6a4c https://github.com/Meltingplot/RepRapFirmware/releases/download/3.7.1-rc.1%2Bmp.2/Duet3Firmware_MB6HC.bin
