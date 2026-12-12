@@ -224,8 +224,13 @@ jobs:
             echo
             echo "Image for the Raspberry Pi 5 on the Duet 3 mainboard of a CHX350."
             echo
-            echo "Deploy \`mp-duet-pi5-$VERSION.update.tar.zst\` through Raspberry Pi"
-            echo "Connect, using the SHA-256 from \`SHA256SUMS\`. See meltingplot/README.md."
+            # The fields of Connect's form for the update bundle, each to copy.
+            # It stops the release if a checksum is missing or disagrees.
+            meltingplot/ci/connect-artefact.sh "$RELEASE_DIR" "mp-duet-pi5-$VERSION" \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+            echo "See *Updating a fleet* in meltingplot/README.md."
+            echo
+            echo "### release.json"
             echo
             echo '```'
             cat "$RELEASE_DIR/release.json"

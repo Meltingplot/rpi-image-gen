@@ -96,7 +96,8 @@ Artefacts land in `work/deploy-<version>/`:
 |---|---|
 | `mp-duet-pi5-<version>.img.zst` | full image, for writing to an SD card or NVMe drive |
 | `mp-duet-pi5-<version>.update.tar.zst` | update bundle, for Raspberry Pi Connect |
-| `mp-duet-pi5-<version>.update.tar.zst.sha256sum`, `.manifest.sha256sum` | the bundle's two hashes, see *Updating a fleet* |
+| `mp-duet-pi5-<version>.update.tar.zst.sha256sum`, `.manifest.sha256sum` | the bundle's two hashes, written by otamaker: of the whole archive, and of `_manifest_.yaml` inside it; see *Updating a fleet* |
+| `manifest.zst` | the image's package list, one package and its version per line; not the bundle's manifest |
 | `mp-duet-pi5-<version>.idp.tar.zst` | provisioning archive, for rpi-sb-provisioner |
 | `filesystem-<version>.sbom.zst` | software bill of materials |
 | `release.json`, `SHA256SUMS` | what went into this build, and its checksums |
@@ -616,13 +617,19 @@ and the export at the panel follow in the next steps of phase 2 (see the
    release notes carry the commits since the previous release as the
    changelog, which the printer points its operator to after the update.
 2. Register the artefact in the Raspberry Pi Connect dashboard under *Remote
-   update*: the URL of `mp-duet-pi5-<version>.update.tar.zst` from the release,
-   and its SHA-256 from `SHA256SUMS`. That is the hash for a device running
-   `rpi-connect-ota` up to 1.3.18, the newest there is so far. The bundle also
-   carries a manifest for later versions, which `connectota.bfmt` in
-   `config/mp-base.yaml` keeps readable for the older ones. A device whose
-   current image brings a version that reads manifests wants the hash from
-   `<bundle>.manifest.sha256sum` instead.
+   update > New deployment artefact*. The release notes list the form's
+   fields in its order, each value in a block of its own to copy
+   (`ci/connect-artefact.sh`): the name, the URI of
+   `mp-duet-pi5-<version>.update.tar.zst` in the release, the manifest SHA-256
+   (from `<bundle>.manifest.sha256sum`: the hash of `_manifest_.yaml` in the
+   bundle, not of `manifest.zst`), and the SHA-256 of the whole archive (from
+   `<bundle>.sha256sum`, the same as in `SHA256SUMS`). Leave *Allow
+   deployment to older devices* ticked: a device checks the bundle with the
+   `rpi-connect-ota` of the image it runs now, and one older than 2.0.0
+   checks the whole archive. duet-pi5 images carry `rpi-connect-ota` 1.3.x up
+   to 0.1.0-rc.90 and 2.0.0 or newer from rc.91 on; every hmi-pi5 image up to
+   rc.18 carries 1.3.18. 1.3.18 cannot read a bundle with the manifest alone,
+   so `connectota.bfmt` in `config/mp-base.yaml` packs both formats.
 3. Deploy it to a device. Once the printer is idle, the device writes the
    bundle to the root filesystem it is not running from, restarts into it
    once, and keeps it if it comes up.
