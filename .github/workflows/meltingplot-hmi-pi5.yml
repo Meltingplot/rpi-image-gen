@@ -182,11 +182,16 @@ jobs:
           cat "$RUNNER_TEMP/installer.json"
           cat "$out/SHA256SUMS"
 
+      # The image, to try a build on a machine before it is tagged. At 3 to
+      # 4 GB a copy it is kept for a few days only. A tag has the image in its
+      # release and the weekly build runs for the scan, so neither keeps a
+      # copy here.
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: steps.version.outputs.release != 'true' && github.event_name != 'schedule'
         with:
           name: mp-hmi-pi5-${{ steps.version.outputs.version }}
           path: ${{ steps.collect.outputs.dir }}
-          retention-days: 14
+          retention-days: 3
 
       # The SBOM on its own, for the jobs that check it, so they need not
       # fetch the image.
