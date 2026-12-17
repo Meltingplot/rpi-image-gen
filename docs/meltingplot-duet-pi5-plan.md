@@ -320,6 +320,20 @@ Idee: Der Root-Schlüssel (HSM, Backup im Schließfach) signiert nur eine selten
 
 Mehrstufig lässt sich später per OTA nachrüsten: Im OTP steht nur der Hash des Root-Schlüssels, die Stufen sind Inhalt von `boot.img`. Nur der Rückroll-Zähler muss von Anfang an dabei sein.
 
+### Kunde ohne Secure Boot (Festlegung 2026-12-17)
+
+**Es gibt per Design keinen Weg aus Secure Boot heraus.** Verlangt ein Kunde ein Gerät ohne Secure Boot, bekommt er einen neuen Raspberry Pi 5, auf dem noch kein Schlüssel ins OTP gebrannt ist.
+
+- Wir signieren nie ein `boot.img`, das ungeprüften Code startet, auch nicht an ein einzelnes Gerät gebunden. Auch ein späterer mehrstufiger Boot bekommt keinen Modus ohne Prüfung.
+- Geprüft und verworfen wurde ein Entsperr-Abbild nach dem Android-Muster: ein signiertes `boot.img`, das danach ungeprüft startet, mit einer Signatur je Gerät, die an die 64-Bit-Seriennummer gebunden ist. Gründe:
+  - Ohne Bindung wäre es ein Generalschlüssel für die ganze Flotte.
+  - Auch mit Bindung bliebe der Bootloader an unsere Signatur gebunden.
+  - Die Firmware kann den Startzustand gegenüber Dritten nicht bestätigen. Kundencode könnte weiter mit der Geräteidentität signieren (Connect, Gerätebindung im Audit-Log).
+  - Einen umkehrbaren Sperrzustand in Hardware hat der Pi nicht, es gibt weder RPMB noch TEE.
+- Mit dem Tausch wird der Kunde Hersteller im Sinne der Maschinenverordnung.
+- Liegt `/persistent` dann in LUKS mit dem Geräteschlüssel, kann der neue Pi es nicht entschlüsseln. Daten, die der Kunde behalten will, müssen vor dem Tausch heraus. Wie das abläuft, ist offen.
+- Offen ist auch, was mit dem alten Pi geschieht. Er bleibt auf unseren Schlüssel gebrannt und könnte in einem anderen Drucker weiterlaufen.
+
 ### Folgen für Image, Build und Inbetriebnahme
 
 - **Inbetriebnahme:** Die SD-Installerkarte ([mp-installer.yaml](meltingplot/config/mp-installer.yaml)) kann Secure Boot nicht einschalten, weil das OTP nur über `rpiboot` per USB beschrieben wird. Auf einem Gerät mit Secure Boot startet sie unsigniert auch nicht mehr. Ab dann provisioniert ein Pi 5 mit rpi-sb-provisioner, das Gerät hängt per USB-C im RPIBOOT-Modus daran. Der Provisioner erledigt:
