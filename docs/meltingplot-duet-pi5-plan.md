@@ -292,10 +292,14 @@ Das Image hat das nötige Format seit rc.49 (Upstream bb4dbee, PR #49): Jeder Bo
 
 Der Bootloader prüft bei `boot.img` nur die Signatur, keine Version. Jedes jemals signierte `boot.img` bleibt deshalb startbar, und die signierten Abbilder liegen öffentlich in den GitHub-Releases. Wer auf die Boot-Partition schreiben kann, kann ein Gerät auf ein älteres Release mit bekannter Lücke zurücksetzen. Schreiben kann, wer root auf dem Gerät ist, wer die NVMe in der Hand hat oder wer Zugriff auf das Connect-Konto hat. Connect prüft nur die SHA-256-Prüfsummen, die beim Anlegen des Deployments eingetragen werden, aber keine Signatur.
 
-Abhilfe im Image:
-- Jedes signierte `boot.img` trägt eine Sicherheitsversion n. Ein Schritt im Initramfs bricht den Start ab, wenn ein Zähler in den Kunden-OTP-Zeilen größer als n ist.
-- Ein Release, das ältere Stände sperren soll, erhöht den Zähler erst nach dem Commit des Slots, nicht schon im Tryboot. Sonst scheitert der Rückfall in den alten Slot an der eigenen Sperre.
-- Platz: acht Kunden-OTP-Zeilen zu je 32 Bit, als Strichliste also höchstens 256 Erhöhungen. Nach Raspberry-Pi-Doku lassen sie sich aus Linux per Mailbox beschreiben; root könnte den Zähler also hochtreiben und das Gerät unbrauchbar machen. Ob die Firmware das Schreiben unter Secure Boot einschränkt, ist nicht geprüft.
+Abhilfe im Image. Quellen: Whitepaper RP-003611-WP „Using one-time programmable (OTP) memory on Raspberry Pi SBCs“ (Version 3, Build 12.06.2026, als Draft markiert) und `config_txt/conditional.adoc` in `raspberrypi/documentation` (691dd27).
+
+- **Sicherheitsversion statt Release-Nummer.** Jedes signierte `boot.img` trägt eine Sicherheitsversion n. Sie steigt **nicht** mit jedem Release, sondern nur, wenn ein Release ältere Stände sperren soll, etwa nachdem eine Sicherheitslücke geschlossen wurde. Releases mit gleichem n bleiben untereinander austauschbar: Der Rollback per Tryboot und das Zurückspielen eines älteren Releases über Connect funktionieren wie bisher. Erst nach einer Erhöhung starten Releases mit kleinerem n auf diesem Gerät nicht mehr, auch nicht im anderen Slot. Die Zahl der Erhöhungen ist begrenzt (siehe Platz).
+- **Platz.** Es gibt acht Kunden-OTP-Zeilen zu je 32 Bit, angesprochen mit Index 0–7: so in der Schreib-API (`start_num`), in `config.txt` (`cust_otp0`–`cust_otp7`) und in den Bootloader-Notes. Die Tabelle im Whitepaper nennt für den Pi 5 die Zeilen 74 bis 84, also elf; wir planen mit acht. Bits lassen sich nur von 0 auf 1 setzen. Als Strichliste geführt (Zähler = Zahl der gesetzten Bits, lückenlos ab Bit 0) reicht eine Zeile für 32 Erhöhungen. Die übrigen Zeilen bleiben frei.
+- **Prüfen.** Ist Bit n gesetzt, ist der Zähler größer als n, und das Abbild darf nicht starten. Das kann schon die Firmware prüfen: `config.txt` kennt seit Bootloader 2026-02-06 den Filter `[cust_otpN&MASK]`, und die `config.txt` im signierten `boot.img` ist mitgeprüft. Der Abschnitt könnte dem Initramfs über `cmdline=` ein Sperrkennzeichen mitgeben, worauf es den Start mit einer Meldung abbricht. Alternativ liest das Initramfs die Zeile selbst (`vcmailbox 0x00030021`). Welcher Weg sauber abbricht, ist am Gerät zu klären.
+- **Erhöhen.** Das geschieht per `vcmailbox 0x00038021`, wobei die Zeile immer als Obermenge des aktuellen Werts geschrieben wird. Erhöht wird nur von einem Release, das dafür ausdrücklich markiert ist, und erst nach dem Commit des Slots, nicht schon im Tryboot. Sonst scheitert der Rückfall in den alten Slot an der eigenen Sperre.
+- **Nie sperren.** Das Whitepaper beschreibt eine unwiderrufliche Sperre der Kunden-OTP-Zeilen (`vcmailbox 0x00038021 8 8 0xffffffff 0xaffe0000`). Danach lässt sich der Zähler nicht mehr erhöhen.
+- **Zugriff.** Schreiben und Sperren gehen über `/dev/vcio`. Das gehört heute der Gruppe `video` (`10-vc.rules` aus `rpi-device-secpolicy`), und in dieser Gruppe ist das Konto `meltingplot` (`user1groups: adm,video` in [mp-base.yaml](meltingplot/config/mp-base.yaml)), also die Remote-Shell von Connect. Wer diese Shell hat, kann ohne root den Zähler hochtreiben (dann startet kein Release mehr) oder die Zeilen sperren (dann lässt sich nichts mehr sperren). Das gilt schon heute: Bits, die jetzt jemand setzt, verderben den Zähler, bevor es ihn gibt. Connect braucht nur `/dev/vcio_crypto`. Deshalb sollte `/dev/vcio` vor der Einführung des Zählers auf root beschränkt werden, wie es die Bootloader-Notes vom 2026-11-16 unter Secure Boot ohnehin empfehlen. Am Gerät ist das nicht geprüft.
 - **Die Prüfung muss im ersten signierten `boot.img` stecken.** Alles, was vorher signiert wird, bleibt sonst ein dauerhafter Weg zurück.
 
 ### Mehrstufiger Boot (geprüft, nicht entschieden)
@@ -331,12 +335,12 @@ Mehrstufig lässt sich später per OTA nachrüsten: Im OTP steht nur der Hash de
   - `pmap: crypt`/`cryptslots`: Das System liegt dann in LUKS mit dem Geräteschlüssel, ist unlesbar, aber Änderungen werden nicht erkannt.
 
   Bisher geplant war `cryptdata`, also nur `/persistent` ([customize15-cryptroot](image/gpt/ab_userdata/image.d/hooks/customize15-cryptroot)).
-- **Zugriff auf die Firmware:** `lock_device_private_key=1` ist im config.txt-Template gesetzt; seit Bootloader 2026-11-16 ist es unter Secure Boot ohnehin Standard. Die Release-Notes vom selben Tag empfehlen, `/dev/vcio` unter Secure Boot einzuschränken. Heute gehört es der Gruppe `video` (`10-vc.rules` aus `rpi-device-secpolicy`, `11-mp-vcio.rules` aus `mp-connect`).
+- **Zugriff auf die Firmware:** `lock_device_private_key=1` ist im config.txt-Template gesetzt; seit Bootloader 2026-11-16 ist es unter Secure Boot ohnehin Standard. Die Release-Notes vom selben Tag empfehlen, `/dev/vcio` unter Secure Boot einzuschränken. Heute gehört es der Gruppe `video` (`10-vc.rules` aus `rpi-device-secpolicy`, `11-mp-vcio.rules` aus `mp-connect`). Für den Rückroll-Zähler ist die Einschränkung Pflicht, siehe dort.
 
 ### Vorschlag für Januar 2027 (nicht entschieden)
 
 1. Einstufig starten: Root-Schlüssel im HSM, Backup im Schließfach. Signiert wird über `bootsign_cmd` auf einem Signierrechner, den nur Release-Tags erreichen, mit Freigabe per PIN oder Berührung.
-2. Den Rückroll-Zähler ins erste signierte `boot.img` einbauen (dracut-Modul).
+2. Vorher `/dev/vcio` auf root beschränken, dann den Rückroll-Zähler ins erste signierte `boot.img` einbauen (Prüfung in `config.txt` oder im Initramfs). Er wird nur erhöht, wenn ein Release ältere Stände sperren soll.
 3. Einen mehrstufigen Boot bei Bedarf später per OTA nachrüsten.
 
 ### Offene Entscheidungen
@@ -347,6 +351,7 @@ Mehrstufig lässt sich später per OTA nachrüsten: Im OTP steht nur der Hash de
 - Einstufig oder mehrstufig, und wenn mehrstufig, welche Variante.
 - Integrität der Systempartition: dm-verity oder `pmap: crypt`/`cryptslots`.
 - Signierter Weg für Bootloader-Updates im Feld.
+- Rückroll-Zähler: welche Kunden-OTP-Zeile, Prüfung in `config.txt` oder im Initramfs, und nach welchen Regeln ein Release als sperrend markiert wird.
 
 ### Test
 
