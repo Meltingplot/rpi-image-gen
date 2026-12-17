@@ -331,8 +331,7 @@ Mehrstufig lässt sich später per OTA nachrüsten: Im OTP steht nur der Hash de
   - Die Firmware kann den Startzustand gegenüber Dritten nicht bestätigen. Kundencode könnte weiter mit der Geräteidentität signieren (Connect, Gerätebindung im Audit-Log).
   - Einen umkehrbaren Sperrzustand in Hardware hat der Pi nicht, es gibt weder RPMB noch TEE.
 - Mit dem Tausch wird der Kunde Hersteller im Sinne der Maschinenverordnung.
-- Liegt `/persistent` dann in LUKS mit dem Geräteschlüssel, kann der neue Pi es nicht entschlüsseln. Daten, die der Kunde behalten will, müssen vor dem Tausch heraus. Wie das abläuft, ist offen.
-- Offen ist auch, was mit dem alten Pi geschieht. Er bleibt auf unseren Schlüssel gebrannt und könnte in einem anderen Drucker weiterlaufen.
+- Wir sind nur dafür verantwortlich, diesen Weg anzubieten. Die Migration aus unserem System heraus ist Sache des Kunden, ebenso was mit dem alten Pi geschieht. Die Beschreibung des Wegs weist darauf hin, dass ein mit dem Geräteschlüssel verschlüsseltes `/persistent` (LUKS) auf dem neuen Pi nicht lesbar ist.
 
 ### Folgen für Image, Build und Inbetriebnahme
 
