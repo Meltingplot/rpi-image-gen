@@ -252,9 +252,109 @@ Später (Phase 1b, Secure Boot): rpi-sb-provisioner (`RPI_DEVICE_FAMILY=5`, `RPI
 ### Nachweise (Maschinenverordnung)
 Je Release unveränderlich im GitHub-Release: SBOM, `release.json`, `deployed.json`, `SHA256SUMS(.minisig)`, Build-Log (Workflow-Run), Tag. Je Gerät: Connect-Deployment-Historie plus Inbetriebnahmeprotokoll. Damit ist für jeden Drucker jederzeit belegbar, welcher Softwarestand (inkl. RRF-Firmware und CHX350-Konfiguration) wann ausgerollt wurde.
 
-## Vorbereitung Secure Boot / weitere Ziele (nur Notizen)
+## Secure Boot (Vorbereitung, Start Januar 2027)
 
-- IDP bleibt aktiv (Default bei `hw:device:rpi`); Deploy liefert `<name>.idp.tar.zst` für rpi-sb-provisioner. Secure Boot später: `image.pmap: cryptdata` (LUKS auf `/persistent`, Hardware-Key via `rpifwcrypto`, [builtin/hooks/customize50-cryptroot](builtin/hooks/customize50-cryptroot)), Signierung von boot.img/EEPROM durch den Provisioner; `lock_device_private_key=1` ist im config.txt-Template bereits gesetzt. NVMe-Provisionierung: Variante mit `trait: { hw:storage:nvme: true }` + `storage_type: nvme`.
+Stand 2026-12-17. Nichts davon ist umgesetzt oder entschieden. Die Drucker-Rechner (Duet-Pi und HMI) sollen ab Januar 2027 mit Secure Boot ausgeliefert werden; die Maschinenverordnung gilt ab dem 20. Januar 2027. Grundlage sind `raspberrypi/usbboot` (7def881: `docs/secure-boot.md`, `secure-boot-recovery5/`), `raspberrypi/rpi-eeprom` (21f50c3: README, `firmware-2712/release-notes.md`), `raspberrypi/rpi-sb-provisioner` (1ea2a1b: `docs/`, `service/rpi-idp-provisioner.sh`) und dieses Repo auf Stand 2efafe0.
+
+### Ablauf beim Start (Pi 5, BCM2712)
+
+1. Der BootROM prüft das `bootsys` im SPI-EEPROM. Mit Secure Boot muss es von Raspberry Pi signiert **und** mit unserem Schlüssel gegengezeichnet sein. Beim Pi 4 reicht die Signatur von Raspberry Pi.
+2. `bootsys` liest unseren öffentlichen Schlüssel aus dem EEPROM und vergleicht ihn mit dem Hash im OTP. Die EEPROM-Konfiguration (`bootconf.txt`) muss mit unserem Schlüssel signiert sein (`bootconf.sig`).
+3. `bootmain` lädt `boot.img` und `boot.sig` (SHA-256, Zeitstempel, RSA-Signatur), prüft beide und startet ausschließlich aus dieser Ramdisk. Schlägt eine Prüfung fehl, versucht der Bootloader den nächsten Eintrag in `BOOT_ORDER`.
+4. Geprüft sind damit Firmware, `config.txt`, Device Tree samt Overlays, Kernel und Initramfs. Was danach geladen wird (Systempartition, `/persistent`), prüft der Bootloader nicht.
+
+Das Image hat das nötige Format seit rc.49 (Upstream bb4dbee, PR #49): Jeder Boot-Slot enthält `boot.img`, daneben `config.txt` mit `boot_ramdisk=1`. Signiert wird über `image.bootsign_cmd` ([bin/bootimg](bin/bootimg), [layer/base/image-base.adoc](layer/base/image-base.adoc), Beispiel [examples/signed_ota](examples/signed_ota/README.md)). Ist es nicht gesetzt, warnt der Build nur und lässt `boot.img` unsigniert.
+
+### Schlüssel: kein Zertifikat
+
+- Es gibt kein X.509-Zertifikat, keine Zertifizierungsstelle und kein Ablaufdatum, und nichts davon kommt von Raspberry Pi. Nötig ist ein selbst erzeugtes RSA-2048-Schlüsselpaar (Signatur PKCS#1 v1.5 über SHA-256). Andere Schlüssellängen und EC-Schlüssel nimmt der Bootloader nicht an.
+- Beim Provisionieren schreibt `rpiboot` (`program_pubkey=1`) den SHA-256-Hash des öffentlichen Schlüssels ins OTP. Das ist unwiderruflich: Danach lässt sich weder Secure Boot abschalten noch ein anderer Schlüssel eintragen.
+- Folge: Ist der private Schlüssel verloren, bekommen diese Geräte keine Updates mehr. Ist er gestohlen, sind sie dauerhaft offen. In beiden Fällen hilft auf dem Gerät nur der Tausch des Pi 5.
+- Aufbewahrung: Den Schlüssel offline erzeugen, auf ein PKCS#11-Token (HSM) laden und das Backup getrennt verwahren, als zweites Token oder verschlüsselt im Schließfach. Das Token muss RSA-2048 mit `CKM_SHA256_RSA_PKCS` beherrschen und von p11-kit geladen werden können; dann nutzen es `rpi-eeprom-digest -H`, `update-pieeprom.sh -H` und der Provisioner (`CUSTOMER_KEY_PKCS11_NAME`). Ein Schlüssel, der nur in einem Token erzeugt wurde, nicht exportierbar ist und kein Backup hat, ist hier zu riskant.
+
+### Wer signiert was
+
+| Was | Wann | Womit |
+|---|---|---|
+| Hash des öffentlichen Schlüssels ins OTP | einmal je Gerät | rpi-sb-provisioner über USB (`rpiboot`) |
+| EEPROM: Gegensignatur des `bootsys`, `bootconf.sig` | beim Provisionieren und bei **jedem** späteren Bootloader-Update | Provisioner bzw. `update-pieeprom.sh -f` (usbboot), `rpi-sign-bootcode` (rpi-eeprom) |
+| Boot-Slots im IDP-Archiv | beim Provisionieren | Der Provisioner signiert sie selbst (`rpi-idp-provisioner.sh`), das IDP kann unsigniert bleiben. |
+| `boot.img` im OTA-Bundle | im Build | `image.bootsign_cmd`; ohne Signatur startet der neue Slot nicht |
+
+Überall wird derselbe Schlüssel verwendet. Signiert wird nicht auf den GitHub-gehosteten Runnern (`ubuntu-24.04-arm`): Upstream ([examples/signed_ota](examples/signed_ota/README.md)) verlangt einen eigenen Rechner, der keinen fremden Code baut. Möglich sind ein Self-hosted Runner mit dem Token, nur für Release-Tags, oder ein `bootsign_cmd`, das per SSH einen Signierrechner aufruft (Beispiel in `image-base.adoc`). PR-Builds bleiben unsigniert.
+
+### Schlüsselwechsel
+
+- Auf einem provisionierten Gerät ist kein Schlüsselwechsel möglich: Das OTP hat genau einen Platz für den Hash, und eine Zertifikatskette gibt es nicht. `revoke_devkey` sperrt nur den Entwicklungsschlüssel von Raspberry Pi, `program_arb` nur alte Bootloader-Versionen. Letzteres ist auf dem Pi 5 laut Release-Notes vom 2026-10-29 noch nicht umgesetzt.
+- Möglich ist ein neuer Schlüssel für neue Geräte. Der Provisioner verwaltet mehrere Schlüssel, und die Fertigungsdatenbank speichert je Gerät `customer_key_fingerprint` und `customer_key_label`. Jeder Schlüssel muss dann so lange erhalten bleiben, wie es Geräte damit gibt. Jedes Release braucht ein OTA-Bundle je Schlüssel, weil `boot.sig` in der Boot-Partition liegt, und in Connect muss jedes Gerät das passende bekommen, etwa über einen Tag je Schlüssel.
+
+### Rückroll-Zähler
+
+Der Bootloader prüft bei `boot.img` nur die Signatur, keine Version. Jedes jemals signierte `boot.img` bleibt deshalb startbar, und die signierten Abbilder liegen öffentlich in den GitHub-Releases. Wer auf die Boot-Partition schreiben kann, kann ein Gerät auf ein älteres Release mit bekannter Lücke zurücksetzen. Schreiben kann, wer root auf dem Gerät ist, wer die NVMe in der Hand hat oder wer Zugriff auf das Connect-Konto hat. Connect prüft nur die SHA-256-Prüfsummen, die beim Anlegen des Deployments eingetragen werden, aber keine Signatur.
+
+Abhilfe im Image:
+- Jedes signierte `boot.img` trägt eine Sicherheitsversion n. Ein Schritt im Initramfs bricht den Start ab, wenn ein Zähler in den Kunden-OTP-Zeilen größer als n ist.
+- Ein Release, das ältere Stände sperren soll, erhöht den Zähler erst nach dem Commit des Slots, nicht schon im Tryboot. Sonst scheitert der Rückfall in den alten Slot an der eigenen Sperre.
+- Platz: acht Kunden-OTP-Zeilen zu je 32 Bit, als Strichliste also höchstens 256 Erhöhungen. Nach Raspberry-Pi-Doku lassen sie sich aus Linux per Mailbox beschreiben; root könnte den Zähler also hochtreiben und das Gerät unbrauchbar machen. Ob die Firmware das Schreiben unter Secure Boot einschränkt, ist nicht geprüft.
+- **Die Prüfung muss im ersten signierten `boot.img` stecken.** Alles, was vorher signiert wird, bleibt sonst ein dauerhafter Weg zurück.
+
+### Mehrstufiger Boot (geprüft, nicht entschieden)
+
+Idee: Der Root-Schlüssel (HSM, Backup im Schließfach) signiert nur eine selten geänderte Stage 1. Sie enthält den öffentlichen Teil eines Sub-Keys, mit dem die CI jedes Release (Stage 2) signiert. Den Sub-Key tauscht man, indem man eine neue Stage 1 ausrollt.
+
+- Ohne Rückroll-Zähler bringt der Tausch nichts. Eine alte, Root-signierte Stage 1, die Sub-Key 1 vertraut, liegt öffentlich in den Releases. Wer den geleakten Sub-Key 1 hat und auf die Boot-Partition schreiben kann, spielt sie zurück und legt eine eigene Stage 2 daneben. Das geht auch auf Geräten, die die neue Stage 1 schon bekommen hatten. Wer nicht schreiben kann, kommt auch mit dem Schlüssel nicht weiter.
+- Mit Zähler (Stage 1 prüft ihre Version gegen das OTP, die neue Stage 1 erhöht den Zähler nach dem Commit) ist jedes Gerät gerettet, das das Update bekommen hat. Verlorene oder dauerhaft offline stehende Geräte bleiben kompromittiert.
+- Beim Root-Schlüssel bleibt alles, was die Firmware vor Stage 1 verarbeitet: Bootloader-Updates, `config.txt` mit den Overlays und Stage 1 selbst samt ihrem Kernel. Gegen ein Leak des Root-Schlüssels hilft auch der Zähler nicht, weil man damit eine Stage 1 mit beliebig hoher Version signieren kann.
+- Der Sub-Key läge als Secret in jedem Tag-Build der GitHub-CI. Die Sicherheit der Geräte hängt dann an ihm; mit Zähler ist der Schaden eines Leaks begrenzt, ohne nicht.
+- Der Pi 5 startet aus `boot.img` direkt einen Kernel, einen Zwischenlader bringt rpi-image-gen nicht mit. Jede der folgenden Varianten wäre ein Eigenbau neben Upstream, der bei jedem Firmware- und Kernel-Update mitgetestet werden muss:
+
+| Variante | Ablauf | Offene Punkte |
+|---|---|---|
+| U-Boot | U-Boot prüft ein mit dem Sub-Key signiertes FIT-Image (Kernel, Initramfs, DTB). | Ob U-Boot auf dem BCM2712 NVMe über PCIe kann, ist ungeprüft. Die Slot-Wahl per Tryboot muss U-Boot übernehmen. |
+| Mini-Linux mit kexec | Stage 1 prüft Kernel, Initramfs und DTB von Stage 2 und springt per kexec hinein. | Der Kernel startet zweimal (Startzeit). kexec auf dem Pi 5 (RP1, PCIe) ist unerprobt. Die Overlays aus `config.txt` muss Stage 1 selbst anwenden. |
+| Nur Systempartition | `boot.img` bleibt Root-signiert. Das Initramfs prüft einen mit dem Sub-Key signierten dm-verity-Root-Hash der Systempartition. | Nutzt Standardmechanismen und schließt nebenbei die Verity-Lücke (siehe unten). Hilft aber nur, wenn `boot.img` zwischen Releases gleich bleibt, also Kernel und Firmware bewusst festgehalten werden. |
+
+Mehrstufig lässt sich später per OTA nachrüsten: Im OTP steht nur der Hash des Root-Schlüssels, die Stufen sind Inhalt von `boot.img`. Nur der Rückroll-Zähler muss von Anfang an dabei sein.
+
+### Folgen für Image, Build und Inbetriebnahme
+
+- **Inbetriebnahme:** Die SD-Installerkarte ([mp-installer.yaml](meltingplot/config/mp-installer.yaml)) kann Secure Boot nicht einschalten, weil das OTP nur über `rpiboot` per USB beschrieben wird. Auf einem Gerät mit Secure Boot startet sie unsigniert auch nicht mehr. Ab dann provisioniert ein Pi 5 mit rpi-sb-provisioner, das Gerät hängt per USB-C im RPIBOOT-Modus daran. Der Provisioner erledigt:
+  - das IDP schreiben;
+  - die Bootloader-Konfiguration setzen: `BOOT_ORDER` passend zur NVMe, und `PSU_MAX_CURRENT=5000` muss in die Datei unter `RPI_DEVICE_BOOTLOADER_CONFIG_FILE`;
+  - den Geräteschlüssel im OTP anlegen (für Connect und LUKS);
+  - auf Wunsch JTAG sperren (`RPI_DEVICE_LOCK_JTAG`) und den EEPROM-Schreibschutz setzen (`RPI_DEVICE_EEPROM_WP_SET`).
+
+  NVMe: `trait: { hw:storage:nvme: true }` + `storage_type: nvme` bzw. `RPI_DEVICE_STORAGE_TYPE=nvme`. Die `identity.conf` bleibt offen, siehe [Inbetriebnahme](#inbetriebnahme-eines-druckers-phase-1-sdnvme-per-imager) („Später (Phase 1b, Secure Boot)“).
+- **Bootloader-Updates im Feld:** Jedes EEPROM-Abbild braucht unsere Gegensignatur, und `rpi-eeprom-update` prüft Secure Boot nicht. Der automatische Dienst ist in den A/B-Images aus (`rpisec_eepromupd=n` bei Slot-Boot, [family-secpolicy-base.yaml](layer/rpi/device/family-secpolicy-base.yaml)) und muss es bleiben. Für spätere Bootloader-Updates, etwa wenn Connect einen neueren Mindeststand verlangt, fehlt ein signierter Weg.
+- **Systempartition:** Der Build erzeugt `system.verity` und `system.roothash` ([genimage.cfg.in.erofs](image/gpt/ab_userdata/genimage.cfg.in.erofs)), aber beides landet weder auf der Platte noch in der Kernel-Befehlszeile. Wer die NVMe in der Hand hat, kann `system_a`/`system_b` ändern, und der Pi startet das. Es gibt zwei Möglichkeiten:
+  - dm-verity verdrahten bzw. Upstream verfolgen;
+  - `pmap: crypt`/`cryptslots`: Das System liegt dann in LUKS mit dem Geräteschlüssel, ist unlesbar, aber Änderungen werden nicht erkannt.
+
+  Bisher geplant war `cryptdata`, also nur `/persistent` ([customize15-cryptroot](image/gpt/ab_userdata/image.d/hooks/customize15-cryptroot)).
+- **Zugriff auf die Firmware:** `lock_device_private_key=1` ist im config.txt-Template gesetzt; seit Bootloader 2026-11-16 ist es unter Secure Boot ohnehin Standard. Die Release-Notes vom selben Tag empfehlen, `/dev/vcio` unter Secure Boot einzuschränken. Heute gehört es der Gruppe `video` (`10-vc.rules` aus `rpi-device-secpolicy`, `11-mp-vcio.rules` aus `mp-connect`).
+
+### Vorschlag für Januar 2027 (nicht entschieden)
+
+1. Einstufig starten: Root-Schlüssel im HSM, Backup im Schließfach. Signiert wird über `bootsign_cmd` auf einem Signierrechner, den nur Release-Tags erreichen, mit Freigabe per PIN oder Berührung.
+2. Den Rückroll-Zähler ins erste signierte `boot.img` einbauen (dracut-Modul).
+3. Einen mehrstufigen Boot bei Bedarf später per OTA nachrüsten.
+
+### Offene Entscheidungen
+
+- Ein Schlüssel für Duet und HMI oder je Rolle einer; neuer Schlüssel für neue Geräte nach Zeitplan (z. B. pro Jahr) oder nur bei Verdacht.
+- HSM-Modell und Backup-Verfahren.
+- Wo signiert wird: Self-hosted Runner oder `bootsign_cmd` per SSH.
+- Einstufig oder mehrstufig, und wenn mehrstufig, welche Variante.
+- Integrität der Systempartition: dm-verity oder `pmap: crypt`/`cryptslots`.
+- Signierter Weg für Bootloader-Updates im Feld.
+
+### Test
+
+Anders als ein Pi 4 startet ein Pi 5 ein signiertes EEPROM nur, wenn der Schlüssel schon im OTP steht (usbboot `secure-boot-recovery5/README.md`). Ein signiertes `boot.img` lässt sich vorher mit `rpi-eeprom-digest -v` prüfen und auf einem Gerät ohne Secure Boot mit `boot_ramdisk=1` starten; die Signatur wird dabei aber nicht geprüft. Für den echten Test brauchen wir mindestens einen Pi 5, den wir dafür opfern. Einige Pis ohne Secure Boot bleiben für die Entwicklung. Das OTP wird nur nach ausdrücklicher Freigabe gebrannt.
+
+## Weitere Ziele (nur Notizen)
+
+- Secure Boot: siehe [Secure Boot (Vorbereitung, Start Januar 2027)](#secure-boot-vorbereitung-start-januar-2027). IDP bleibt aktiv (Default bei `hw:device:rpi`); Deploy liefert `<name>.idp.tar.zst` für rpi-sb-provisioner.
 - SBOM (syft, `sbom-base`) pro Build archivieren – Nachweis für die Maschinenverordnung.
 - HMI (Phase 2): `mp-base.yaml` teilen; Ziel-Config `hmi-pi5.yaml` mit eigenen App-Layern (GUI, NetworkManager/WLAN + NAT/DNS/NTP für 10.42.0.0/24, `motion` mit Kameramodul via libcamera/`camera_auto_detect=1`, Stream-Verteilung). `mp-net-static` entfällt dort. `system_part_size` beim HMI deutlich größer (GUI-Stack).
 
