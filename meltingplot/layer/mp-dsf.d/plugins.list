@@ -32,4 +32,4 @@ CHX350 3.7.1-rc.1+mp.2 sha256:a8e7b05f8b25fb637363cad55e3f97a6c4b8190bc1a6df6cc9
 # QualityAssurance, the process data of every print job: temperatures, flows,
 # events, accelerometer spectra and a timelapse per job, kept in its own
 # directory on the virtual SD card.
-QualityAssurance 0.1.0-rc.8 sha256:189f812754c29f31f224e1cf77dc377ff850af63425fff61514af33d059e0f25 https://github.com/Meltingplot/dwc-quality-assurance/releases/download/v0.1.0-rc.8/QualityAssurance-0.1.0-rc.8.zip
+QualityAssurance 0.1.0-rc.9 sha256:b135e0b2e831a2bdd16f7cfb65dce2a19e9507609d9f7c5627c442c897b1ee5f https://github.com/Meltingplot/dwc-quality-assurance/releases/download/v0.1.0-rc.9/QualityAssurance-0.1.0-rc.9.zip
